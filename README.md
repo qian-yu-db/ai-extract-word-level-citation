@@ -160,6 +160,48 @@ location.
 > same name appears in two *different* places (input PDFs vs. output JSON), which is
 > easy to confuse — leaving `volume_subdir` blank avoids this entirely.
 
+### Run as one step (orchestration script)
+
+For integrating this workflow as a **stage in a larger pipeline** (Airflow, a shell
+pipeline, another service), `scripts/run_pipeline.py` wraps all four manual stages
+into a single blocking, exit-code-returning call: **upload → deploy → run + wait →
+download**. It exits non-zero if the job run fails, so an orchestrator can gate on it.
+
+Its only dependency is the Databricks CLI on `PATH`. Authenticate with a named
+profile (`--profile`) or the usual env vars (`DATABRICKS_HOST` / `DATABRICKS_TOKEN` /
+`DATABRICKS_CONFIG_PROFILE`).
+
+```bash
+python scripts/run_pipeline.py \
+  --pdf-dir ./pdf_files \
+  --out-dir ./output_json \
+  --profile fevm-azure
+```
+
+Or import it into a Python pipeline:
+
+```python
+from run_pipeline import run_batch
+
+result = run_batch("./pdf_files", "./output_json", profile="fevm-azure")
+# -> {"status": "success", "json_count": ..., "output_dir": "...", ...}
+```
+
+Each run is self-contained: the input subfolder (`--scope`, default `pipeline_input`)
+is wiped and re-uploaded, and `reset_data=true` rebuilds all tables/artifacts, so only
+the current batch is processed. This assumes runs are **strictly sequential** (the job
+is `max_concurrent_runs: 1`). Key flags:
+
+| Flag | Default | Purpose |
+|---|---|---|
+| `--pdf-dir` | _(required)_ | local folder of PDFs to process |
+| `--out-dir` | _(required)_ | local folder to download enriched JSON into |
+| `--scope` | `pipeline_input` | volume subfolder that isolates this batch |
+| `--target` | `dev` | bundle target |
+| `--profile` | _(env)_ | Databricks CLI profile |
+| `--no-reset` | off | skip the `reset_data` cleanup |
+| `--catalog` / `--schema` / `--volume` / `--table-prefix` | paystub defaults | override the UC location |
+
 ## POC notebooks (`notebooks/`)
 
 | # | Notebook | Output |
